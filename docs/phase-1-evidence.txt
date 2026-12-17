@@ -1,0 +1,73 @@
+SnapAsk 0.1.0 / 2026-12-17
+
+Mac desktop tests (Apple Silicon)
+.....................display 0 PySide6.QtCore.QRect(0, 0, 2688, 1512) 2.0 PySide6.QtCore.QRect(0, 30, 2668, 1370)
+frame PySide6.QtCore.QRect(943, 605, 800, 300) PySide6.QtCore.QRect(943, 605, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 96
+frame PySide6.QtCore.QRect(0, 0, 800, 300) PySide6.QtCore.QRect(0, 0, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 80
+frame PySide6.QtCore.QRect(1888, 0, 800, 300) PySide6.QtCore.QRect(1888, 0, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 75
+frame PySide6.QtCore.QRect(0, 1212, 800, 300) PySide6.QtCore.QRect(0, 1212, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 48
+frame PySide6.QtCore.QRect(1888, 1212, 800, 300) PySide6.QtCore.QRect(1888, 1212, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 45
+display 1 PySide6.QtCore.QRect(-1512, 401, 1512, 982) 2.0 PySide6.QtCore.QRect(-1512, 434, 1512, 949)
+frame PySide6.QtCore.QRect(-1156, 741, 800, 300) PySide6.QtCore.QRect(-1156, 741, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 96
+frame PySide6.QtCore.QRect(-1512, 401, 800, 300) PySide6.QtCore.QRect(-1512, 401, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 80
+frame PySide6.QtCore.QRect(-800, 401, 800, 300) PySide6.QtCore.QRect(-800, 401, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 80
+frame PySide6.QtCore.QRect(-1512, 1083, 800, 300) PySide6.QtCore.QRect(-1512, 1083, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 96
+frame PySide6.QtCore.QRect(-800, 1083, 800, 300) PySide6.QtCore.QRect(-800, 1083, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 96
+..
+23 passed in 6.12s
+
+build/final-fullscreen-arm64.log
+registered at 0.21
+ready PySide6.QtCore.QRect(0, 0, 2688, 1512) PySide6.QtCore.QPoint(550, 430)
+outline [(150, 280, 800, 300, 1000)] True
+preview [(16, 1204, 432, 200, 8)] True
+click passed through
+toggle worked, focus retained
+
+build/final-fullscreen-x86_64.log
+registered at 0.31
+ready PySide6.QtCore.QRect(0, 0, 2688, 1512) PySide6.QtCore.QPoint(550, 430)
+outline [(150, 280, 800, 300, 1000)] True
+preview [(16, 1204, 432, 200, 8)] True
+click passed through
+toggle worked, focus retained
+
+build/final-key_test-arm64.log
+registered at 1.02
+ready PySide6.QtCore.QRect(0, 30, 2668, 1370) PySide6.QtCore.QPoint(550, 430)
+outline [(150, 280, 800, 300, 1000)] True
+preview [(16, 1204, 432, 200, 8)] True
+click passed through
+toggle worked, focus retained
+
+build/final-key_test-x86_64.log
+registered at 6.26
+ready PySide6.QtCore.QRect(0, 30, 2668, 1370) PySide6.QtCore.QPoint(550, 430)
+outline [(150, 280, 800, 300, 1000)] True
+preview [(16, 1204, 432, 200, 8)] True
+click passed through
+toggle worked, focus retained
+
+Windows x64 ZIP, Wine 11.23 only, synthetic WM_HOTKEY messages
+registered True True conflict False False
+re-registered True True
+started None [('截问', 131186, 344, 340)]
+select [('SnapAsk Selection - 截问', 131218, 344, 340), ('截问', 131186, 344, 340)]
+preview [('SnapAsk Preview - 截问', 196764, 344, 340), ('截问', 131186, 344, 340)]
+toggle [('截问', 131186, 344, 340)]
+exit 0
+
+SHA-256
+58abfe26fde2b2cf4ac703be56ddb67290ac6021eff08435fc8329014ff38788  dist/SnapAsk-Windows-x64.zip
+9fab7d74167bbbc1ef20c2f271eb938c04e4b6617460f07e24f4f204e8240789  dist/SnapAsk-macOS-arm64.zip
+27a8bcd507895cfa93aaec68512c12f15df5d19cc3db6c006b055e4803653478  dist/SnapAsk-macOS-x86_64.zip
