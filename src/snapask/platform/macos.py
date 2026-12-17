@@ -1,5 +1,6 @@
 """Only register the requested combinations. No keyboard or mouse event tap."""
 
+import os
 from ctypes import (
     CDLL,
     CFUNCTYPE,
@@ -13,9 +14,12 @@ from ctypes import (
     c_ulong,
     c_void_p,
 )
+from itertools import count
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
+
+from snapask.settings import combination
 
 cg = CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 cg.CGPreflightScreenCaptureAccess.restype = c_bool
@@ -81,7 +85,24 @@ OPTION = 1 << 11
 COMMAND = 1 << 8
 EXCLUSIVE = 1
 NOT_HANDLED = -9874
-KEYS = {"capture": (0x13, OPTION), "toggle": (0x04, OPTION | COMMAND)}
+# ANSI virtual key codes from Carbon Events.h. Qt maps Control to Command on Mac.
+# fmt: off
+VIRTUAL_KEYS = {
+    "0": 0x1D, "1": 0x12, "2": 0x13, "3": 0x14, "4": 0x15, "5": 0x17,
+    "6": 0x16, "7": 0x1A, "8": 0x1C, "9": 0x19, "A": 0x00, "B": 0x0B,
+    "C": 0x08, "D": 0x02, "E": 0x0E, "F": 0x03, "G": 0x05, "H": 0x04,
+    "I": 0x22, "J": 0x26, "K": 0x28, "L": 0x25, "M": 0x2E, "N": 0x2D,
+    "O": 0x1F, "P": 0x23, "Q": 0x0C, "R": 0x0F, "S": 0x01, "T": 0x11,
+    "U": 0x20, "V": 0x09, "W": 0x0D, "X": 0x07, "Y": 0x10, "Z": 0x06,
+}
+# fmt: on
+MODIFIERS = {
+    Qt.ControlModifier: COMMAND,
+    Qt.AltModifier: OPTION,
+    Qt.MetaModifier: 1 << 12,
+    Qt.ShiftModifier: 1 << 9,
+}
+_ids = count(1)
 
 
 class Hotkeys:
@@ -89,7 +110,7 @@ class Hotkeys:
         self.target = carbon.GetApplicationEventTarget()
         self.handler = c_void_p()
         self.callbacks = {}
-        self.refs = []
+        self.refs = {}
         self._handler_proc = Handler(self._dispatch)  # keep C callback alive
         pressed = EventType(int.from_bytes(b"keyb"), 5)
         self.ready = (
@@ -115,25 +136,35 @@ class Hotkeys:
         self.callbacks[key.id]()
         return 0
 
-    def register(self, action, callback):
+    def register(self, shortcut, callback):
         if not self.ready:
             return False
         ref = c_void_p()
-        number = len(self.refs) + 1
+        number = next(_ids)
+        key, mods = combination(shortcut)
+        flags = sum(code for mod, code in MODIFIERS.items() if mods & mod)
         status = carbon.RegisterEventHotKey(
-            *KEYS[action], HotKeyID(SIGNATURE, number), self.target, EXCLUSIVE, byref(ref)
+            VIRTUAL_KEYS[key],
+            flags,
+            HotKeyID(SIGNATURE, number),
+            self.target,
+            EXCLUSIVE,
+            byref(ref),
         )
         if status:
             return False
-        self.refs.append(ref)
+        self.refs[shortcut] = (number, ref)
         self.callbacks[number] = callback
         return True
 
+    def unregister(self, key):
+        number, ref = self.refs.pop(key)
+        carbon.UnregisterEventHotKey(ref)
+        self.callbacks.pop(number)
+
     def close(self):
-        for ref in self.refs:
-            carbon.UnregisterEventHotKey(ref)
-        self.refs.clear()
-        self.callbacks.clear()
+        for key in list(self.refs):
+            self.unregister(key)
         if self.handler:
             carbon.RemoveEventHandler(self.handler)
             self.handler = c_void_p()
@@ -167,3 +198,37 @@ def join_fullscreen(view_id: int):
         objc.sel_registerName(b"setCollectionBehavior:"),
         all_spaces | fullscreen_auxiliary | all_apps,
     )
+
+
+def prepare_selector(view_id):
+    """Let the interactive panel cover the menu bar on the selected display."""
+    join_fullscreen(view_id)
+    window = _get_window(view_id, objc.sel_registerName(b"window"))
+    _set_flags(window, objc.sel_registerName(b"setLevel:"), 25)
+
+
+# Keep a PID, not a borrowed Objective-C pointer, while the selection is open.
+objc.objc_getClass.argtypes = [c_char_p]
+objc.objc_getClass.restype = c_void_p
+_get_pid = CFUNCTYPE(c_int32, c_void_p, c_void_p)(("objc_msgSend", objc))
+_app_for_pid = CFUNCTYPE(c_void_p, c_void_p, c_void_p, c_int32)(("objc_msgSend", objc))
+_activate = CFUNCTYPE(c_bool, c_void_p, c_void_p, c_ulong)(("objc_msgSend", objc))
+
+
+def foreground_pid():
+    workspace = _get_window(
+        objc.objc_getClass(b"NSWorkspace"), objc.sel_registerName(b"sharedWorkspace")
+    )
+    active = _get_window(workspace, objc.sel_registerName(b"frontmostApplication"))
+    return _get_pid(active, objc.sel_registerName(b"processIdentifier"))
+
+
+def return_focus(pid):
+    if pid != os.getpid() and foreground_pid() == os.getpid():
+        application = _app_for_pid(
+            objc.objc_getClass(b"NSRunningApplication"),
+            objc.sel_registerName(b"runningApplicationWithProcessIdentifier:"),
+            pid,
+        )
+        if application:
+            _activate(application, objc.sel_registerName(b"activateWithOptions:"), 0)

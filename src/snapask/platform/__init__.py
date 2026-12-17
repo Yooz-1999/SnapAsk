@@ -1,8 +1,6 @@
 import sys
 
 MAC = sys.platform == "darwin"
-CAPTURE_KEY = "⌥ 2" if MAC else "Ctrl + 2"
-TOGGLE_KEY = "⌘ ⌥ H" if MAC else "Ctrl + Alt + H"
 
 
 def native_hotkeys():

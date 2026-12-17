@@ -1,6 +1,6 @@
 [project]
 name = "snapask"
-version = "0.1.0"
+version = "0.2.1"
 description = "SnapAsk · 截问 · 本地选区预览"
 requires-python = ">=3.13,<3.14"
 dependencies = ["PySide6-Essentials==6.12.1"]

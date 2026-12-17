@@ -76,7 +76,8 @@ def needed(path):
 
 
 def main():
-    output = ROOT / "dist" / "SnapAsk-Windows-x64.zip"
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
+    output = ROOT / "dist" / f"v{version}" / "SnapAsk-Windows-x64.zip"
     output.parent.mkdir(exist_ok=True)
     runtime = "SnapAsk/runtime/"
     with ZipFile(output, "w", ZIP_DEFLATED) as dest:

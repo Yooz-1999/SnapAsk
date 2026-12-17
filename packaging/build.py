@@ -1,9 +1,11 @@
 """Native build: run in the target macOS or Windows Python environment."""
 
 import platform
+import plistlib
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
@@ -13,6 +15,30 @@ from snapask.ui.art import logo
 
 def run(*args):
     subprocess.run(args, check=True)
+
+
+def mac_label(version: str, arch: str) -> str:
+    return f"SnapAsk {version}" + (" Intel" if arch == "x86_64" else "")
+
+
+def finalize_local_mac_bundle(bundle: Path, version: str, arch: str):
+    """Keep coexisting ad-hoc test builds distinct in Launch Services and privacy settings."""
+    plist = bundle / "Contents" / "Info.plist"
+    info = plistlib.loads(plist.read_bytes())
+    identifier = f"app.snapask.desktop.local.v{version.replace('.', '-')}.{arch.replace('_', '-')}"
+    label = mac_label(version, arch)
+    info.update(
+        CFBundleIdentifier=identifier,
+        CFBundleDisplayName=label,
+        CFBundleName=label,
+        CFBundleShortVersionString=version,
+        CFBundleVersion=version,
+    )
+    plist.write_bytes(plistlib.dumps(info))
+    run("codesign", "--force", "--sign", "-", "--identifier", identifier, bundle)
+    run("codesign", "--verify", "--deep", "--strict", bundle)
+    # Refresh the metadata macOS previously indexed under the same .app path.
+    bundle.touch()
 
 
 def app_icon(build: Path):
@@ -42,10 +68,12 @@ def main():
         raise SystemExit("Build on macOS or Windows")
     name = ("macOS-" + platform.machine()) if mac else "Windows-" + platform.machine()
     build = root / "build" / name
-    dist = root / "dist" / name
+    version = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))["project"]["version"]
+    release = root / "dist" / f"v{version}"
+    dist = release / name
+    product = mac_label(version, platform.machine()) if mac else "SnapAsk"
     build.mkdir(parents=True, exist_ok=True)
     icon = app_icon(build)
-    extra = ["--osx-bundle-identifier", "app.snapask.desktop"] if mac else []
     run(
         sys.executable,
         "-m",
@@ -60,18 +88,17 @@ def main():
         "--specpath",
         build,
         "--name",
-        "SnapAsk",
+        product,
         "--paths",
         root / "src",
         "--icon",
         icon,
-        *extra,
         root / "src/snapask/main.py",
     )
-    output = root / "dist" / ("SnapAsk-" + name)
+    output = release / ("SnapAsk-" + name)
     if mac:
-        bundle = dist / "SnapAsk.app"
-        run("codesign", "--verify", "--deep", "--strict", bundle)
+        bundle = dist / f"{product}.app"
+        finalize_local_mac_bundle(bundle, version, platform.machine())
         run("ditto", "-c", "-k", "--keepParent", bundle, output.with_suffix(".zip"))
     else:
         shutil.make_archive(str(output), "zip", dist, "SnapAsk")

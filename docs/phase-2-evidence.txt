@@ -1,0 +1,59 @@
+SnapAsk 0.2.0 / 2026-12-17
+
+Isolated Qt backend
+43 passed, 3 skipped in 2.11s
+
+Mac desktop / PySide6 6.12.1 / Python 3.13.9
+...............................display 0 PySide6.QtCore.QRect(0, 0, 2688, 1512) 2.0 PySide6.QtCore.QRect(0, 30, 2668, 1370)
+frame PySide6.QtCore.QRect(943, 605, 800, 300) PySide6.QtCore.QRect(943, 605, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 96
+frame PySide6.QtCore.QRect(0, 0, 800, 300) PySide6.QtCore.QRect(0, 0, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 80
+frame PySide6.QtCore.QRect(1888, 0, 800, 300) PySide6.QtCore.QRect(1888, 0, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 75
+frame PySide6.QtCore.QRect(0, 1212, 800, 300) PySide6.QtCore.QRect(0, 1212, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 48
+frame PySide6.QtCore.QRect(1888, 1212, 800, 300) PySide6.QtCore.QRect(1888, 1212, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 45
+display 1 PySide6.QtCore.QRect(-1512, 401, 1512, 982) 2.0 PySide6.QtCore.QRect(-1512, 434, 1512, 949)
+frame PySide6.QtCore.QRect(-1156, 741, 800, 300) PySide6.QtCore.QRect(-1156, 741, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 96
+frame PySide6.QtCore.QRect(-1512, 401, 800, 300) PySide6.QtCore.QRect(-1512, 401, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 80
+frame PySide6.QtCore.QRect(-800, 401, 800, 300) PySide6.QtCore.QRect(-800, 401, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 80
+frame PySide6.QtCore.QRect(-1512, 1083, 800, 300) PySide6.QtCore.QRect(-1512, 1083, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 96
+frame PySide6.QtCore.QRect(-800, 1083, 800, 300) PySide6.QtCore.QRect(-800, 1083, 800, 300)
+verified PySide6.QtCore.QSize(1600, 600) 96
+..drag PySide6.QtCore.QRect(0, 0, 2688, 1512) PySide6.QtCore.QRect(50, 80, 400, 200) PySide6.QtCore.QSize(800, 400) 32 samples ok
+drag PySide6.QtCore.QRect(-1512, 401, 1512, 982) PySide6.QtCore.QRect(50, 83, 400, 200) PySide6.QtCore.QSize(800, 400) 32 samples ok
+.........s..s
+44 passed, 2 skipped in 8.32s
+
+Mac arm64
+After hotkey [(0, 0, 2688, 1512, 25)] foreground test window still active? False
+after drag [(0, 0, 2688, 1512, 25)]
+after Enter [(16, 1156, 432, 248, 8)] focus True
+
+Mac x86_64
+After hotkey [(0, 0, 2688, 1512, 25)] foreground test window still active? False
+after drag [(0, 0, 2688, 1512, 25)]
+after Enter [(16, 1156, 432, 248, 8)] focus True
+
+Windows x64 / Wine 11.23 / synthetic window messages
+main [('截问', 131204, 252, 248)]
+selector [('SnapAsk · 自由框选 - 截问', 196752, 252, 248), ('截问', 131204, 252, 248)]
+preview ('SnapAsk Preview - 截问', 196768, 252, 248)
+cancel [('截问', 131204, 252, 248)]
+exit 0
+bindings ['Ctrl+2', 'Ctrl+Alt+H', 'Ctrl+Alt+V', 'Ctrl+Shift+2'] tray True
+settings accepted 1
+PNG round trip PySide6.QtCore.QSize(320, 140)
+copy+import stub ok
+exit OK
+
+SHA-256
+0ea9cb5ee50282b85a73ebee8078040eac2d66aaaabfda6bdbdc21844b6c55e3  dist/v0.2.0/SnapAsk-Windows-x64.zip
+33a38cb2a83e6eec821d3756720759d48a38acf958ff7a86de39c65929b16ce0  dist/v0.2.0/SnapAsk-macOS-arm64.zip
+26aaa9937c0613ddb14fb7198406b1e40dca1884e1fcddd8b3a9d3bb20f5b6a1  dist/v0.2.0/SnapAsk-macOS-x86_64.zip
