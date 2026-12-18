@@ -44,3 +44,25 @@ def save_png(image, path):
     output = QSaveFile(str(path))
     if not output.open(QIODevice.WriteOnly) or not image.save(output, "PNG") or not output.commit():
         raise CaptureError("保存失败，请检查文件夹权限和磁盘空间。截图仍在内存中。")
+
+
+def encode_image(image):
+    """Encode only visible pixels, without clipboard metadata or hidden RGB under alpha."""
+    from PySide6.QtCore import QBuffer, QSize, Qt
+    from PySide6.QtGui import QImage, QPainter
+
+    if image.isNull():
+        raise CaptureError("没有可以识别的图片。")
+    size = image.size()
+    if max(size.width(), size.height()) > 2048:
+        size.scale(QSize(2048, 2048), Qt.KeepAspectRatio)
+        size = size.expandedTo(QSize(1, 1))
+    pixels = QImage(size, QImage.Format_RGB32)
+    pixels.fill(Qt.white)
+    with QPainter(pixels) as p:
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(pixels.rect(), image, image.rect())
+    buffer = QBuffer()
+    if not buffer.open(QIODevice.WriteOnly) or not pixels.save(buffer, "PNG"):
+        raise CaptureError("图片编码失败，请尝试缩小选区。")
+    return "data:image/png;base64," + bytes(buffer.data().toBase64()).decode("ascii")

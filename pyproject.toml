@@ -1,9 +1,12 @@
 [project]
 name = "snapask"
-version = "0.2.1"
-description = "SnapAsk · 截问 · 本地选区预览"
+version = "0.4.2"
+description = "SnapAsk · 截问 · 截图与 AI 识别"
 requires-python = ">=3.13,<3.14"
-dependencies = ["PySide6-Essentials==6.12.1"]
+dependencies = [
+    "keyring>=25.6,<27",
+    "PySide6-Essentials==6.12.1",
+]
 
 [project.gui-scripts]
 snapask = "snapask.main:main"

@@ -40,7 +40,9 @@ def archive(url, digest):
 def wheel(name):
     packages = tomllib.loads((ROOT / "uv.lock").read_text("utf-8"))["package"]
     package = next(pkg for pkg in packages if pkg["name"] == name)
-    item = next(w for w in package["wheels"] if w["url"].endswith("-win_amd64.whl"))
+    item = next(
+        w for w in package["wheels"] if w["url"].endswith(("-win_amd64.whl", "-none-any.whl"))
+    )
     return archive(item["url"], item["hash"].removeprefix("sha256:"))
 
 
@@ -65,6 +67,11 @@ def needed(path):
     return path in {
         "PySide6/QtCore.pyd",
         "PySide6/QtGui.pyd",
+        "PySide6/QtNetwork.pyd",
+        "PySide6/Qt6Network.dll",
+        "PySide6/QtSvg.pyd",
+        "PySide6/Qt6Svg.dll",
+        "PySide6/plugins/tls/qschannelbackend.dll",
         "PySide6/QtWidgets.pyd",
         "PySide6/Qt6Core.dll",
         "PySide6/Qt6Gui.dll",
@@ -92,6 +99,19 @@ def main():
             with wheel(package) as lib:
                 for member in lib.namelist():
                     if needed(member):
+                        dest.writestr(runtime + member, lib.read(member))
+        # Pure Python keyring backend and its Windows runtime dependencies.
+        for package in (
+            "keyring",
+            "jaraco-classes",
+            "jaraco-context",
+            "jaraco-functools",
+            "more-itertools",
+            "pywin32-ctypes",
+        ):
+            with wheel(package) as lib:
+                for member in lib.namelist():
+                    if not member.endswith("/"):
                         dest.writestr(runtime + member, lib.read(member))
         for source in sorted((ROOT / "src/snapask").rglob("*.py")):
             dest.write(source, runtime + source.relative_to(ROOT / "src").as_posix())

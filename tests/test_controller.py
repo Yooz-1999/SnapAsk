@@ -10,8 +10,10 @@ from snapask.settings import Preferences
 
 
 @pytest.fixture
-def desktop(qapp, qtbot, monkeypatch):
+def desktop(qapp, qtbot, monkeypatch, tmp_path):
+    monkeypatch.setattr("snapask.prompts.prompt_path", lambda: tmp_path / "prompts.json")
     monkeypatch.setattr(main, "read_settings", Preferences)
+    monkeypatch.setattr(main.Profiles, "load", main.Profiles)
     for constant in ("DELAY_MS", "FRAME_MS", "SETTLE_MS"):
         monkeypatch.setattr(main, constant, 140 if constant == "FRAME_MS" else 35)
     hotkeys = Mock()
@@ -32,7 +34,7 @@ def desktop(qapp, qtbot, monkeypatch):
 @pytest.fixture
 def controller(desktop, qtbot):
     c = main.Controller()
-    for window in (c.window, c.outline, c.preview, c.selector):
+    for window in (c.window, c.outline, c.preview, c.selector, c.answer):
         qtbot.addWidget(window)
     yield c
     c.stop()
@@ -382,3 +384,300 @@ def test_tray_resumes_and_keeps_memory_on_close(controller, qapp, monkeypatch):
     assert c.window.canvas.image.size().toTuple() == (32, 16)
     c.stop()
     assert not c.keys.registered and c.window.canvas.image is None
+
+
+def test_only_selected_crop_sent_and_answer_can_stop(selection_session, server, qtbot):
+    import base64
+    import json
+
+    from PySide6.QtGui import QImage
+
+    from snapask.model import Model
+
+    c, s, frame = selection_session
+    c.model = Model(server.address, "asked")
+    c.update_model()
+    partial = json.dumps({"model": "reported", "choices": [{"delta": {"content": "答案是"}}]})
+    server.parts = [f"data: {partial}\n\n".encode(), None, b"data: [DONE]\n\n"]
+    drag(qtbot, s, (101, 80), (321, 219))
+    assert not server.requests
+    qtbot.mouseClick(s.ask, Qt.LeftButton)
+    qtbot.waitUntil(lambda: c.answer.text.toPlainText() == "答案是")
+    assert not c.preview.isVisible() and c.answer.isVisible()
+    assert c.client.running and c.client.result.model == "reported"
+    assert c.answer.stop_btn.isVisible() and s.frame is None
+    _, _, body = server.requests[0]
+    image = body["messages"][0]["content"][1]["image_url"]["url"]
+    decoded = QImage.fromData(base64.b64decode(image.split(",")[1]))
+    expected = frame.copy(202, 160, 440, 278).toImage()
+    expected.setDevicePixelRatio(1)
+    assert decoded.convertToFormat(expected.format()) == expected
+    c.ask()
+    c.select()
+    assert not c.busy and len(server.requests) == 1
+    c.answer.stop_btn.click()
+    assert "已停止" in c.answer.status.text()
+    assert c.answer.text.toPlainText() == "答案是"
+    c.toggle()
+    assert not c.answer.isVisible()
+    c.toggle()
+    assert c.answer.isVisible()
+    server.parts = [b'{"choices":[{"message":{"content":"<b>safe</b>"}}]}']
+    c.answer.retry.click()
+    server.release.set()
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert c.answer.text.toPlainText() == "<b>safe</b>"
+    assert len(server.requests) == 2 and server.requests[1][2] == body
+    c.clear()
+    assert not c.answer.isVisible() and not c.answer.text.toPlainText()
+    assert not c.client.result.text
+
+
+def test_fixed_and_clipboard_never_auto_send(controller, server, qtbot, monkeypatch):
+    from snapask.model import Model
+
+    c = controller
+    c.model = Model(server.address, "m")
+    server.parts = [b'data: {"choices":[{"delta":{"content":"first"}}]}\r\n\r\n']
+    c.trigger()
+    qtbot.waitUntil(lambda: not c.busy)
+    assert not server.requests
+    assert c.window.canvas.image is not None, c.window.info.text()
+    assert (
+        c.window.ai_btn.isEnabled() and not c.stopped and not main.QApplication.activeModalWidget()
+    )
+    c.window.ai_btn.click()
+    assert c.client.running, (c.window.info.text(), c.phase)
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert "未完成" in c.answer.status.text() and c.answer.text.toPlainText() == "first"
+    clipboard_image = QPixmap(42, 77)
+    clipboard_image.fill(Qt.blue)
+    monkeypatch.setattr(main.images, "read_clipboard", lambda _: clipboard_image)
+    c.paste()
+    assert not c.answer.text.toPlainText() and not c.answer.available
+    assert len(server.requests) == 1
+    server.parts = [b'{"choices":[{"message":{"content":"second"}}]}']
+    c.window.ai_btn.click()
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert len(server.requests) == 2 and c.answer.text.toPlainText() == "second"
+    c.stop()
+    assert not c.answer.isVisible()
+
+
+def test_missing_model_opens_settings_without_sending(
+    controller, qtbot, server, tmp_path, monkeypatch, qapp
+):
+    from PySide6.QtCore import QTimer
+
+    from snapask.model import Model
+
+    c = controller
+    c.model = Model()
+    monkeypatch.setattr("snapask.profiles.model_path", lambda: tmp_path / "model.json")
+    c.trigger()
+    qtbot.waitUntil(lambda: not c.busy)
+
+    def configure():
+        dialog = qapp.activeModalWidget()
+        dialog.modes["自定义 API"].click()
+        dialog.address.setText(server.address)
+        dialog.name.setText("test")
+        dialog.save_btn.click()
+
+    QTimer.singleShot(20, configure)
+    c.window.ai_btn.click()
+    assert c.model.name == "test" and c.window.canvas.image is not None
+    assert not c.client.running and not server.requests
+
+
+def test_copy_full_answer_in_isolated_clipboard(controller, qapp, server, qtbot):
+    from snapask.model import Model
+
+    if qapp.platformName() != "offscreen":
+        pytest.skip("never change the real clipboard")
+    c = controller
+    c.model = Model(server.address, "vision")
+    text = b"answer " * 1000
+    server.parts = [b'{"choices":[{"message":{"content":"' + text + b'"}}]}']
+    c.trigger()
+    qtbot.waitUntil(lambda: not c.busy)
+    c.ask()
+    qtbot.waitUntil(lambda: not c.client.running)
+    c.answer.copy_btn.click()
+    assert qapp.clipboard().text() == text.decode()
+    qapp.clipboard().clear()
+
+
+def test_tray_switch_changes_real_outgoing_request(
+    controller, qtbot, server, tmp_path, monkeypatch
+):
+    from PySide6.QtWidgets import QSystemTrayIcon
+
+    from snapask.model import Model
+    from snapask.ui.tray import Tray
+
+    c = controller
+    monkeypatch.setattr("snapask.profiles.model_path", lambda: tmp_path / "model.json")
+    monkeypatch.setattr(QSystemTrayIcon, "show", lambda self: None)
+    c.profiles.save(
+        "",
+        Model(server.address + "/a/v1", "first", "one", title="first", alternatives=("vision-a",)),
+    )
+    c.profiles.save("", Model(server.address + "/b/v1", "vision-b", "two", title="second"))
+    c.apply_model(c.profiles.current())
+    c.tray = Tray(c)
+    c.trigger()
+    qtbot.waitUntil(lambda: not c.busy)
+    server.parts = [b'{"choices":[{"message":{"content":"ok"}}]}']
+    c.ask()
+    qtbot.waitUntil(lambda: not c.client.running)
+    c.tray.update_models(c)
+    c.tray.models.actions()[0].menu().actions()[1].trigger()
+    assert not c.answer.available and c.window.canvas.image is not None
+    c.ask()
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert [(path, auth, body["model"]) for path, auth, body in server.requests] == [
+        ("/b/v1/chat/completions", "Bearer two", "vision-b"),
+        ("/a/v1/chat/completions", "Bearer one", "vision-a"),
+    ]
+
+
+def sent_text(server):
+    return [body["messages"][0]["content"][0]["text"] for _, _, body in server.requests]
+
+
+def test_prompt_menu_and_model_are_independent(controller, server, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QSystemTrayIcon
+
+    from snapask.model import Model
+    from snapask.prompts import BUILTINS, Prompts
+    from snapask.ui.tray import Tray
+
+    c = controller
+    monkeypatch.setattr(QSystemTrayIcon, "show", lambda self: None)
+    c.tray = Tray(c)
+    model = Model(server.address + "/prefix/v1", "vision", "example-key")
+    c.apply_model(model)
+    c.trigger()
+    qtbot.waitUntil(lambda: not c.busy)
+    assert c.window.mode.currentText() == "极简回答"
+    c.window.mode.setCurrentIndex(c.window.mode.findData("translate"))
+    assert Prompts.load().active == "translate" and c.model == model
+    c.tray.update_modes(c)
+    modes = {a.text(): a for a in c.tray.modes.actions()}
+    assert modes["截图翻译"].isChecked()
+    modes["代码分析"].trigger()
+    assert c.window.mode.currentText() == "代码分析" and Prompts.load().active == "code"
+    assert not server.requests
+    c.apply_model(Model(server.address, "changed"))
+    assert c.prompts.active == "code"
+    server.parts = [b'{"choices":[{"message":{"content":"ok"}}]}']
+    c.tray.menu.aboutToShow.emit()
+    assert c.tray.ask.isEnabled()
+    c.tray.ask.trigger()
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert sent_text(server) == [BUILTINS["code"].text]
+    assert c.answer.mode.text() == "代码分析"
+    assert server.requests[0][2]["model"] == "changed"
+
+
+def test_temporary_mode_scope_retry_and_cancel(selection_session, server, qtbot):
+    from snapask.model import Model
+    from snapask.prompts import BUILTINS, DEFAULT_MODE, Prompts
+
+    c, s, _ = selection_session
+    c.model = Model(server.address, "example")
+    server.parts = [b'{"choices":[{"message":{"content":"short"}}]}']
+    drag(qtbot, s, (110, 120), (409, 250))
+    assert s.mode.isVisible() and s.mode.currentText() == "极简回答"
+    s.mode.setCurrentIndex(s.mode.findData("detailed"))
+    assert c.prompts.active == DEFAULT_MODE and not server.requests
+    s.ask.click()
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert c.answer.mode.text() == "详细解题"
+    c.answer.retry.click()
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert sent_text(server) == [BUILTINS["detailed"].text] * 2
+    assert Prompts.load().active == DEFAULT_MODE
+    c.select()
+    qtbot.waitUntil(s.isVisible)
+    assert s.mode.currentData() == DEFAULT_MODE
+    drag(qtbot, s, (20, 120), (550, 250))
+    s.mode.setCurrentIndex(s.mode.findData("code"))
+    qtbot.keyClick(s, Qt.Key_Escape)
+    assert len(server.requests) == 2
+    c.ask()
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert sent_text(server)[-1] == BUILTINS[DEFAULT_MODE].text
+    assert c.answer.height() < 200
+
+
+def test_switch_while_streaming_custom_prompt_and_expansion(controller, server, qtbot):
+    from snapask.model import Model
+    from snapask.prompts import BUILTINS, DEFAULT_MODE, Prompt
+
+    c = controller
+    c.model = Model(server.address, "same")
+    c.prompts.save({**c.prompts.items, "custom": Prompt("我的指令", "只看第一行。")}, DEFAULT_MODE)
+    c.prompt_changed()
+    c.trigger()
+    qtbot.waitUntil(lambda: not c.busy)
+    server.parts = [
+        b'data: {"choices":[{"delta":{"content":"first"}}]}\n\n',
+        None,
+        b"data: [DONE]\n\n",
+    ]
+    c.ask()
+    qtbot.waitUntil(lambda: c.answer.text.toPlainText() == "first")
+    assert c.answer.height() < 200
+    c.window.mode.setCurrentIndex(c.window.mode.findData("custom"))
+    assert c.client.running and c.answer.mode.text() == "极简回答" and len(server.requests) == 1
+    server.release.set()
+    qtbot.waitUntil(lambda: not c.client.running)
+    server.parts = [b'{"choices":[{"message":{"content":"other"}}]}']
+    c.answer.retry.click()
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert sent_text(server) == [BUILTINS[DEFAULT_MODE].text, "只看第一行。"]
+    assert c.answer.mode.text() == "我的指令"
+    c.switch_prompt(DEFAULT_MODE)
+    server.parts = [b'{"choices":[{"message":{"content":"' + b"word " * 500 + b'"}}]}']
+    c.ask()
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert c.answer.height() >= 250 and c.answer.text.toPlainText() == "word " * 500
+
+
+def test_prompt_dialog_save_and_send_custom_text(controller, server, qtbot, qapp):
+    from PySide6.QtCore import QTimer
+
+    from snapask.model import Model
+    from snapask.prompts import Prompts
+
+    c = controller
+    c.model = Model(server.address, "vision")
+    custom_text = "第一行保留原文。\n第二行只显示译文。"
+
+    def configure():
+        dialog = qapp.activeModalWidget()
+        dialog.add_btn.click()
+        dialog.name.setText("双语")
+        dialog.body.setPlainText(custom_text)
+        dialog.save_btn.click()
+
+    QTimer.singleShot(30, configure)
+    c.window.prompt_btn.click()
+    assert c.window.mode.currentText() == "双语" and Prompts.load().current.text == custom_text
+    assert not server.requests
+    c.trigger()
+    qtbot.waitUntil(lambda: not c.busy)
+    server.parts = [b'{"choices":[{"message":{"content":"ok"}}]}']
+    c.ask()
+    qtbot.waitUntil(lambda: not c.client.running)
+    assert sent_text(server) == [custom_text] and c.answer.mode.text() == "双语"
+
+
+def test_mode_save_error_rolls_back(controller, monkeypatch):
+    c = controller
+    monkeypatch.setattr("snapask.prompts.write_json", Mock(side_effect=OSError("只读目录")))
+    c.window.mode.setCurrentIndex(c.window.mode.findData("translate"))
+    assert c.window.mode.currentText() == "极简回答"
+    assert c.prompts.current.name == "极简回答" and "只读" in c.window.info.text()

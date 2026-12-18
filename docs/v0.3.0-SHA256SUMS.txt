@@ -1,0 +1,3 @@
+27212ddd9c529f220f1ba6158b75afcf739996176a2540a7f645f261e771e871  SnapAsk-Windows-x64.zip
+8144bc697b339e23cb3ffb7f28f15b5bf3ae4f50e2a9c187af7f7c0bdb407a5f  SnapAsk-macOS-arm64.zip
+05af716a1998fb0abaa7b8add7a3e8da64d7dbeefe35d370dad644c7dfa16c9a  SnapAsk-macOS-x86_64.zip

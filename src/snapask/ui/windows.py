@@ -1,39 +1,23 @@
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QApplication,
+    QLabel,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from snapask.platform import MAC
 from snapask.settings import display_key
 from snapask.ui.art import corners, logo, viewfinder
+from snapask.ui.prompt_options import ModeChoice
+from snapask.ui.theme import DARK, Action, Appearance, colors, glyph, label, row, rule
 
 FL = Qt.WindowType
 ATTR = Qt.WidgetAttribute
 ALIGN = Qt.AlignmentFlag
-
-
-def label(text, name=""):
-    widget = QLabel(text)
-    widget.setTextFormat(Qt.TextFormat.PlainText)
-    widget.setObjectName(name)
-    return widget
-
-
-def button(text, name=""):
-    widget = QPushButton(text)
-    widget.setObjectName(name)
-    widget.setCursor(Qt.CursorShape.PointingHandCursor)
-    return widget
-
-
-def row(*widgets):
-    layout = QHBoxLayout()
-    layout.setSpacing(10)
-    for widget in widgets:
-        if widget is None:
-            layout.addStretch()
-        else:
-            layout.addWidget(widget)
-    return layout
 
 
 def fit_image(painter: QPainter, area: QRectF, image: QPixmap):
@@ -44,39 +28,37 @@ def fit_image(painter: QPainter, area: QRectF, image: QPixmap):
     painter.drawPixmap(dest, image, QRectF(image.rect()))
 
 
-class Canvas(QWidget):
+class Canvas(QAbstractButton):
     def __init__(self):
         super().__init__()
-        self.setMinimumHeight(192)
+        self.setMinimumHeight(186)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.image = None
-        self.setAccessibleName("本地截图预览")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setAttribute(Qt.WA_Hover)
 
     def paintEvent(self, event):
+        c = colors()
         with QPainter(self) as p:
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setRenderHint(QPainter.Antialiasing)
             area = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
             path = QPainterPath()
-            path.addRoundedRect(area, 13, 13)
+            path.addRoundedRect(area, 10, 10)
             p.setClipPath(path)
-            p.fillPath(path, QColor("#f4f7fd"))
+            p.fillPath(path, QColor(c.well))
             if self.image is None:
-                p.setPen(
-                    QPen(QColor("#cfdbf1"), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-                )
-                for x in range(self.width() // 2 % 16, self.width(), 16):
-                    for y in range(self.height() // 2 % 16, self.height(), 16):
-                        p.drawPoint(x, y)
-                viewfinder(p, area.adjusted(0, 0, 0, -40))
-                p.setPen(QColor("#445476"))
-                p.drawText(
-                    area.adjusted(0, 110, 0, 0),
-                    ALIGN.AlignCenter,
-                    "点击「框选截图」，拖动鼠标选择范围",
-                )
+                viewfinder(p, area.adjusted(0, 0, 0, -33), c is DARK, self.underMouse())
+                font = self.font()
+                font.setPixelSize(13)
+                p.setFont(font)
+                p.setPen(QColor(c.text if self.underMouse() else c.muted))
+                y = area.center().y() + min(102, (area.height() - 33) * 0.46)
+                p.drawText(QRectF(0, y, self.width(), 21), Qt.AlignCenter, "点按画面开始框选")
             else:
-                fit_image(p, area, self.image)
+                fit_image(p, area.adjusted(10, 10, -10, -10), self.image)
             p.setClipping(False)
-            p.setPen(QColor("#dce3f0"))
+            p.setPen(QColor(c.line))
             p.drawPath(path)
 
 
@@ -85,111 +67,128 @@ class Window(QWidget):
         super().__init__()
         self.setWindowTitle("截问")
         self.setWindowIcon(QIcon(logo()))
-        self.resize(716, 472)
-        self.setMinimumSize(638, 430)
+        self.resize(728, 478)
+        self.setMinimumSize(638, 410)
         self.setObjectName("main")
-        self.setStyleSheet("""
-            QWidget#main { background: #ffffff; }
-            QLabel, QPushButton {color: #19294a; font-size: 14px; }
-            QLabel#title {font-size: 21px; font-weight: 700; letter-spacing: -0.5px;}
-            QLabel#note, QLabel#size {font-size: 13px; color: #596984;}
-            QLabel#mode {color: #197053; font-weight: 500; font-size: 13px;}
-            QPushButton#alternate {background: #f6f8fc; border: 1px solid #dce3ef;
-                         border-bottom: 2px solid #dce3ef; border-radius: 6px;
-                         padding: 11px 14px; font-size: 14px; font-weight: 500; color: #263957;}
-            QPushButton#alternate:hover {background: #e6efff; }
-            QPushButton#settings {color:#475975; font-size:13px;}
-            QPushButton#settings:hover {color: #204dcc;}
-            QPushButton {background: transparent; color: #2654d5;
-                         padding: 5px 7px; border-radius: 6px; border: 1px solid transparent;}
-            QPushButton:hover { background: #f0f5ff; }
-            QPushButton:focus {border: 1px solid #95b0ff; }
-            QPushButton#capture {background: #2458df; color: white; font-weight: 600;
-                                 border-radius: 10px; padding: 12px 20px;}
-            QPushButton#capture:hover {background: #194aca;}
-            QPushButton#capture:pressed {background: #163da8;}
-            QPushButton#capture:disabled {background: #859cd4;}
-            QPushButton#capture:focus { border: 2px solid #9bb6ff; padding: 11px 19px;}
-        """)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(26, 20, 26, 21)
+        layout.setContentsMargins(20, 14, 20, 13)
         layout.setSpacing(12)
         mark = QLabel()
-        icon = logo(72)
+        icon = logo(56)
         icon.setDevicePixelRatio(2)
         mark.setPixmap(icon)
-        self.options = button("截图设置", "settings")
+        self.options = Action("截图设置", "settings", "options")
+        self.mode = ModeChoice()
+        self.prompt_btn = Action("提示词设置", "settings", "prompt")
+        self.model_btn = Action("模型设置", "settings", "model")
+        self.destination = label("", "note")
         layout.addLayout(
             row(
                 mark,
                 label("SnapAsk", "title"),
-                label("  ●  默认仅存内存", "mode"),
+                self.mode,
                 None,
+                self.prompt_btn,
+                self.model_btn,
+                rule(True),
                 self.options,
             )
         )
         self.canvas = Canvas()
+        self.canvas.clicked.connect(self.canvas_action)
         layout.addWidget(self.canvas, 1)
         self.dimensions = label("", "size")
-        self.reset = button("清除")
-        self.toggle = button("显示悬浮窗")
-        self.copy_btn = button("复制")
-        self.save_btn = button("另存为…")
-        self.copy_btn.setToolTip("⌘ C" if MAC else "Ctrl + C")
-        self.save_btn.setToolTip("⌘ S" if MAC else "Ctrl + S")
-        self.image_buttons = (self.toggle, self.reset, self.copy_btn, self.save_btn)
-        layout.addLayout(row(self.dimensions, None, *self.image_buttons))
-        line = QWidget()
-        line.setFixedHeight(1)
-        line.setStyleSheet("background: #e6eaf2;")
-        layout.addWidget(line)
-        self.select = button("框选截图", "capture")
-        self.fixed = button("固定截图", "alternate")
-        self.capture = button("3 秒延时", "alternate")
-        self.capture.setToolTip("临时隐藏主窗口，3 秒内请将鼠标移到目标位置")
-        self.paste_btn = button("导入剪贴板图片", "settings")
+        self.reset = Action("", "icon", "trash", tip="清除截图")
+        self.toggle = Action("显示悬浮窗", "settings", "preview")
+        self.copy_btn = Action("复制", "", "copy", tip="⌘ C" if MAC else "Ctrl + C")
+        self.save_btn = Action("另存为…", "", "save", tip="⌘ S" if MAC else "Ctrl + S")
+        self.ai_btn = Action("AI 识别", "primary", "ask")
+        self.image_buttons = (self.toggle, self.reset, self.save_btn, self.copy_btn, self.ai_btn)
+        self.tools = QWidget()
+        tools = row(self.dimensions, None, *self.image_buttons)
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.setSpacing(4)
+        self.tools.setLayout(tools)
+        layout.addWidget(self.tools)
+        self.select = Action("框选截图", "capture", "select")
+        self.fixed = Action("固定截图", "alternate", "fixed")
+        self.capture = Action(
+            "3 秒延时", "alternate", "timer", tip="隐藏主窗口，3 秒后截取鼠标附近的固定区域"
+        )
+        self.paste_btn = Action("从剪贴板导入", "settings", "paste")
+        for btn in (self.select, self.capture, self.fixed):
+            btn.setMinimumHeight(36)
         layout.addLayout(row(self.paste_btn, None, self.capture, self.fixed, self.select))
+        layout.addWidget(rule())
         self.info = label("", "note")
         self.info.setWordWrap(True)
-        self.info.setMinimumHeight(22)
-        self.permission = button("允许截屏")
+        self.info.setMinimumHeight(19)
+        self.info.setMinimumWidth(10)
+        self.status_symbol = "lock"
+        self.status_icon = QLabel()
+        self.status_icon.setFixedSize(15, 15)
+        self.permission = Action("允许截屏", "primary")
         self.permission.hide()
-        status = row(self.info, self.permission)
-        status.setStretch(0, 1)
+        status = row(self.status_icon, self.info, self.destination, self.permission)
+        status.setStretch(1, 1)
         layout.addLayout(status)
-        self.empty_text = "准备截图"
         self.clear()
+        self.appearance = Appearance(self)
+        QApplication.styleHints().colorSchemeChanged.connect(self.update_status_icon)
+        self.update_status_icon()
+
+    def canvas_action(self):
+        if self.canvas.image is None:
+            self.select.click()
+        else:
+            self.toggle.click()
 
     def set_options(self, settings, registered):
-        self.empty_text = f"固定选区    {settings.width} × {settings.height}"
-        if self.canvas.image is None:
-            self.dimensions.setText(self.empty_text)
         for btn, name, key in (
             (self.fixed, "固定截图", settings.capture),
             (self.select, "框选截图", settings.select),
         ):
             suffix = display_key(key) if key in registered else ""
-            btn.setText(f"{name}   {suffix}" if suffix else name)
+            btn.setText(f"{name}    {suffix}" if suffix else name)
+            btn.setAccessibleName(name)
+        self.fixed.setToolTip(f"以鼠标为中心截取 {settings.width} × {settings.height} 的画面")
         self.paste_btn.setToolTip(display_key(settings.paste))
         self.toggle.setToolTip(display_key(settings.toggle))
 
+    def highlight_capture(self, enabled):
+        self.select.setObjectName("capture" if enabled else "alternate")
+        self.select.style().unpolish(self.select)
+        self.select.style().polish(self.select)
+        self.select.update_icon()
+
     def clear(self):
         self.canvas.image = None
+        self.canvas.setAccessibleName("框选截图")
         self.canvas.update()
-        self.dimensions.setText(self.empty_text)
-        for item in self.image_buttons:
-            item.hide()
+        self.dimensions.clear()
+        self.tools.hide()
+        self.highlight_capture(True)
 
     def show_crop(self, image, source):
         self.canvas.image = image
+        self.canvas.setAccessibleName("显示或隐藏预览")
         self.canvas.update()
         self.dimensions.setText(f"{source}    {image.width()} × {image.height()} px")
-        for item in self.image_buttons:
-            item.show()
+        self.tools.show()
+        self.highlight_capture(False)
 
-    def status(self, text, error=False):
-        self.info.setStyleSheet("color: #ac4127;" if error else "")
+    def update_status_icon(self):
+        error = self.info.objectName() == "warning"
+        name = "warning" if error else self.status_symbol
+        self.status_icon.setPixmap(glyph(name, colors().warning if error else colors().muted, 15))
+
+    def status(self, text, error=False, *, symbol="check"):
+        self.status_symbol = symbol
+        self.info.setObjectName("warning" if error else "note")
+        self.info.style().unpolish(self.info)
+        self.info.style().polish(self.info)
         self.info.setText(text)
+        self.update_status_icon()
 
 
 class FloatingWindow(QWidget):
@@ -244,6 +243,7 @@ class Preview(FloatingWindow):
         self.toggle = toggle
         self.timer = QTimer(self, singleShot=True, interval=7000)
         self.timer.timeout.connect(self.hide)
+        QApplication.styleHints().colorSchemeChanged.connect(self.update)
 
     def present(self, screen, image):
         self.caption = "本地预览"
@@ -275,12 +275,15 @@ class Preview(FloatingWindow):
             return
         with QPainter(self) as p:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setBrush(QColor("#ed12213a"))
-            p.setPen(QColor("#608ba8cc"))
+            p.setBrush(QColor(colors().surface))
+            p.setPen(QColor(colors().line))
             p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 14, 14)
-            p.setPen(QColor("white"))
-            p.drawText(QPoint(14, 23), "SnapAsk   /   " + self.caption)
-            p.setPen(QColor("#c9d9ff"))
+            p.setPen(QColor(colors().text))
+            p.drawPixmap(
+                12, 10, glyph("check" if self.caption == "已复制" else "preview", colors().text, 15)
+            )
+            p.drawText(QPoint(34, 23), self.caption)
+            p.setPen(QColor(colors().muted))
             p.drawText(
                 self.rect().adjusted(0, 0, -14, 34 - self.height()),
                 ALIGN.AlignVCenter | ALIGN.AlignRight,

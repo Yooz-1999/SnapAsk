@@ -1,4 +1,4 @@
-"""Local capture workflow. Only the current committed crop survives a selection."""
+"""Screenshot workflow. Only explicit AI actions can send the current committed crop."""
 
 import sys
 
@@ -8,8 +8,15 @@ from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from snapask import images, platform
 from snapask.capture import CaptureError, Target, crop_frame
+from snapask.client import ChatClient
+from snapask.model import Model
+from snapask.profiles import Profiles
+from snapask.prompts import DEFAULT_MODE, Prompts
 from snapask.settings import Bindings, display_key, read_settings
+from snapask.ui.answer import Answer
+from snapask.ui.model_options import ModelOptions
 from snapask.ui.options import Options
+from snapask.ui.prompt_options import PromptOptions
 from snapask.ui.selector import Selector
 from snapask.ui.tray import Tray
 from snapask.ui.windows import Outline, Preview, Window
@@ -28,6 +35,23 @@ class Controller(QObject):
         self.outline = Outline()
         self.preview = Preview(self.window.toggle)
         self.selector = Selector()
+        self.prompts = Prompts.load()
+        self.retry_prompt = None
+        self.window.mode.populate(self.prompts)
+        self.window.mode.currentIndexChanged.connect(self.mode_changed)
+        self.window.prompt_btn.clicked.connect(self.prompt_options)
+        self.profiles = Profiles.load()
+        self.model = self.profiles.current()
+        self.client = ChatClient(self)
+        self.answer = Answer()
+        self.window.model_btn.clicked.connect(self.model_options)
+        self.window.ai_btn.clicked.connect(self.ask)
+        self.answer.stop_btn.clicked.connect(self.client.cancel)
+        self.answer.retry.clicked.connect(self.retry_answer)
+        self.answer.visibility.connect(self.answer_visible)
+        self.client.updated.connect(self.answer.append)
+        self.client.ended.connect(self.answered)
+        self.update_model()
         self.preview.setWindowTitle("SnapAsk Preview")
         self.outline.setWindowTitle("SnapAsk Selection")
         self.tray = None
@@ -126,6 +150,153 @@ class Controller(QObject):
         dialog.exec()
         dialog.deleteLater()
 
+    def prompt_options(self):
+        if self.busy or self.stopped or QApplication.activeModalWidget():
+            return
+        self.restore()
+        self.outline.hide()
+        self.preview.hide()
+        self.answer.hide()
+        dialog = PromptOptions(self.window, self.prompts)
+        if dialog.exec():
+            self.prompt_changed()
+        dialog.deleteLater()
+
+    def mode_changed(self):
+        self.switch_prompt(self.window.mode.currentData())
+
+    def switch_prompt(self, uid):
+        if (
+            self.busy
+            or self.stopped
+            or QApplication.activeModalWidget()
+            or uid not in self.prompts.items
+        ):
+            self.window.mode.populate(self.prompts)
+            return
+        if uid == self.prompts.active:
+            return
+        try:
+            self.prompts.save(self.prompts.items, uid)
+        except (OSError, ValueError) as exc:
+            self.window.mode.populate(self.prompts)
+            self.report(str(exc))
+        else:
+            self.prompt_changed()
+
+    def prompt_changed(self):
+        self.window.mode.populate(self.prompts)
+        self.retry_prompt = None
+        self.answer.retry.setToolTip("使用当前模式重新识别")
+        self.window.status("下次识别将使用「" + self.prompts.current.name + "」。")
+
+    def model_options(self):
+        if self.busy or self.stopped or QApplication.activeModalWidget() or self.show_running():
+            return
+        self.restore()
+        self.outline.hide()
+        self.preview.hide()
+        self.answer.hide()
+        dialog = ModelOptions(self.window, self.profiles)
+        if dialog.exec():
+            self.apply_model(self.profiles.current())
+        dialog.deleteLater()
+
+    def switch_model(self, uid, name):
+        if self.stopped or self.busy or QApplication.activeModalWidget() or self.show_running():
+            return
+        try:
+            model = self.profiles.switch(uid, name)
+        except (OSError, ValueError) as exc:
+            self.report(str(exc))
+            return
+        self.apply_model(model)
+
+    def apply_model(self, model):
+        self.model = model
+        self.update_model()
+        self.reset_answer()
+        if self.profiles.warning:
+            self.window.status(self.profiles.warning, True)
+        elif model.name:
+            self.window.status("已切换模型，下次识别时生效。")
+        else:
+            self.window.status("当前未选择模型，请在模型设置中选择配置。")
+
+    def update_model(self):
+        try:
+            target = self.model.validate()
+            self.window.destination.setText(
+                self.window.destination.fontMetrics().elidedText(
+                    f"{self.model.label} · {self.model.name}", Qt.ElideMiddle, 185
+                )
+            )
+            tip = f"将当前图片发给 {self.model.name}\n{target}"
+        except ValueError:
+            self.window.destination.setText("待填写密钥" if self.model.name else "")
+            tip = "请先打开模型设置，填写服务地址、模型 ID 和密钥。"
+        self.window.destination.setToolTip(tip)
+        self.window.ai_btn.setToolTip(tip)
+        self.selector.ask.setToolTip(tip)
+        self.window.model_btn.setToolTip(tip)
+
+    def result_screen(self):
+        return next(
+            (s for s in QApplication.screens() if s is self.previous_screen), self.window.screen()
+        )
+
+    def answer_visible(self, visible):
+        self.window.toggle.setText("隐藏悬浮窗" if visible else "显示悬浮窗")
+
+    def show_running(self):
+        if not self.client.running:
+            return False
+        self.answer.present(self.result_screen())
+        self.answer.status.setText("正在识别，请先停止再操作。")
+        return True
+
+    def ask(self):
+        self.identify(self.prompts.current)
+
+    def retry_answer(self):
+        self.identify(self.retry_prompt or self.prompts.current)
+
+    def identify(self, prompt):
+        if self.busy or self.stopped or QApplication.activeModalWidget() or self.show_running():
+            return
+        image = self.window.canvas.image
+        if image is None:
+            self.report("请先截图或导入一张图片。")
+            return
+        try:
+            self.model.validate()
+        except ValueError:
+            self.model_options()
+            return
+        self.preview.hide()
+        self.outline.hide()
+        # A selection override belongs to this image only. Preserve it for a
+        # retry until the user selects a different mode or commits a new crop.
+        self.retry_prompt = prompt
+        self.answer.retry.setToolTip(f"使用「{prompt.name}」重新识别")
+        self.answer.begin(
+            self.model,
+            self.result_screen(),
+            prompt.name,
+            compact=prompt == self.prompts.items[DEFAULT_MODE],
+        )
+        self.window.ai_btn.setDisabled(True)
+        self.client.start(self.model, prompt.text, image.toImage())
+
+    def answered(self, error):
+        self.window.ai_btn.setEnabled(True)
+        self.answer.finish(self.client, error)
+
+    def reset_answer(self):
+        self.retry_prompt = None
+        self.client.clear()
+        self.answer.reset()
+
     def apply_settings(self, settings):
         self.keys.apply(settings)
         self.settings = settings
@@ -152,9 +323,7 @@ class Controller(QObject):
             unavailable = "、".join(display_key(key) for key in sorted(conflicts))
             self.window.status(f"{unavailable} 可能被占用，请退出旧版或在截图设置中换键。", True)
         else:
-            self.window.status(
-                f"按 {display_key(self.settings.toggle)} 切换悬浮窗。截图仅在点击“另存为”后写入文件。"
-            )
+            self.window.status("图片仅在本地，点击「AI 识别」才会发送。", symbol="lock")
 
     def authorize(self):
         if not platform.MAC:
@@ -176,6 +345,7 @@ class Controller(QObject):
         self.window.status(text, True)
 
     def clear(self):
+        self.reset_answer()
         self.preview.hide()
         self.previous_screen = None
         self.window.clear()
@@ -184,18 +354,17 @@ class Controller(QObject):
     def toggle(self):
         if self.busy:
             return
-        if self.preview.isVisible():
+        if self.answer.isVisible():
+            self.answer.hide()
+        elif self.preview.isVisible():
             self.preview.hide()
+        elif self.answer.available:
+            self.answer.present(self.result_screen())
         elif self.window.canvas.image is not None:
-            screen = next(
-                (s for s in QApplication.screens() if s is self.previous_screen),
-                self.window.screen(),
-            )
-            if screen:
-                self.preview.present(screen, self.window.canvas.image)
+            self.preview.present(self.result_screen(), self.window.canvas.image)
 
     def paste(self):
-        if self.busy:
+        if self.busy or QApplication.activeModalWidget() or self.show_running():
             return
         try:
             image = images.read_clipboard(QApplication.clipboard())
@@ -241,6 +410,7 @@ class Controller(QObject):
         if (
             QApplication.activeModalWidget()
             or self.preview.isVisible()
+            or self.answer.isVisible()
             or self.window.isActiveWindow()
         ):
             self.outline.hide()
@@ -262,7 +432,7 @@ class Controller(QObject):
         self.start(free=True)
 
     def start(self, manual=False, free=False):
-        if self.busy or self.stopped or QApplication.activeModalWidget():
+        if self.busy or self.stopped or QApplication.activeModalWidget() or self.show_running():
             return
         if not platform.permitted():
             self.restore()
@@ -274,6 +444,7 @@ class Controller(QObject):
 
             self.origin_pid = foreground_pid()
         self.preview.hide()
+        self.answer.hide()
         self.outline.hide()
         self.window.capture.setDisabled(True)
         self.phase = "freeze" if free else "fixed"
@@ -330,7 +501,7 @@ class Controller(QObject):
                 if self.phase == "freeze":
                     frame = target.freeze()
                     self.phase = "selecting"
-                    self.selector.present(target, frame, self.settings)
+                    self.selector.present(target, frame, self.settings, self.prompts)
                 else:
                     image = target.grab()
                     self.finish()
@@ -343,11 +514,12 @@ class Controller(QObject):
             return
         try:
             self.target.check()
+            choice = self.selector.mode.currentData()
             rect = self.selector.rect_selected
             image = crop_frame(self.selector.frame, self.selector.rect(), rect)
             screen = self.target.screen
             self.finish()
-            self.present(image, "自由框选", screen)
+            self.present(image, "自由框选", screen, preview=action != "ask")
         except (CaptureError, RuntimeError) as exc:
             self.fail(exc)
             return
@@ -356,6 +528,8 @@ class Controller(QObject):
         elif action == "save":
             self.save()
         self.restore_focus()
+        if action == "ask":
+            self.identify(self.prompts.items[choice])
 
     def restore_focus(self):
         if self.origin_pid:
@@ -364,15 +538,18 @@ class Controller(QObject):
             return_focus(self.origin_pid)
             self.origin_pid = None
 
-    def present(self, image, source, screen):
+    def present(self, image, source, screen, preview=True):
+        self.reset_answer()
         self.previous_screen = screen
         self.window.show_crop(image, source)
-        self.preview.present(screen, image)
+        if preview:
+            self.preview.present(screen, image)
         self.refresh()
 
     def screen_removed(self, screen):
         if self.previous_screen is screen:
             self.preview.hide()
+            self.answer.hide()
             self.previous_screen = None
         if self.target and self.target.screen is screen:
             self.fail(CaptureError("目标显示器已断开，请重新截图。"))
@@ -409,6 +586,8 @@ class Controller(QObject):
         self.follow_timer.stop()
         self.finish()
         self.clear()
+        self.model = Model()
+        self.profiles.items.clear()
         self.keys.close()
         if self.tray is not None:
             self.tray.hide()

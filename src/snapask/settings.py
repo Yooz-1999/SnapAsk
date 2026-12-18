@@ -102,16 +102,19 @@ def read_settings():
 
 
 def write_settings(settings):
-    path = settings_path()
+    write_json(settings_path(), asdict(settings))
+
+
+def write_json(path, values):
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = json.dumps(asdict(settings), indent=2).encode()
+    data = json.dumps(values, indent=2).encode()
     output = QSaveFile(str(path))
     if (
         not output.open(QIODevice.WriteOnly)
         or output.write(data) != len(data)
         or not output.commit()
     ):
-        raise OSError("无法写入截图设置。")
+        raise OSError("无法写入本地设置。")
 
 
 class Bindings:

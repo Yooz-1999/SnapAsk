@@ -6,7 +6,9 @@ from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QWidget
 
 from snapask import platform
 from snapask.capture import pixels
-from snapask.ui.windows import button
+from snapask.prompts import Prompts
+from snapask.ui.prompt_options import ModeChoice
+from snapask.ui.theme import Action, Appearance, rule
 
 MB = Qt.MouseButton
 CUR = Qt.CursorShape
@@ -63,32 +65,42 @@ class Selector(QWidget):
         self.bar = QFrame(self)
         self.bar.setObjectName("bar")
         self.bar.setCursor(CUR.ArrowCursor)
-        self.bar.setStyleSheet("""
-            QFrame#bar { background: #141f36; border: 1px solid #48536a; border-radius: 11px; }
-            QPushButton { color: white; font-size: 14px; border: 0; background: transparent;
-                          padding: 7px 11px; border-radius: 7px; }
-            QPushButton:hover { background: #384661; }
-            QPushButton#copy {background:#2c65ed; font-weight:600; }
-            QPushButton#copy:hover {background:#3875ff;}
-        """)
+        self.appearance = Appearance(self.bar)
         tools = QHBoxLayout(self.bar)
         tools.setContentsMargins(6, 6, 6, 6)
-        tools.setSpacing(3)
+        tools.setSpacing(2)
+        self.mode = ModeChoice(temporary=True)
         for title, action, tip in (
             ("重选", "retry", "清空选区后重新拖动"),
             ("取消", "cancel", "Esc"),
             ("仅预览", "preview", "Enter · 仅保留在内存中"),
             ("另存为…", "save", "⌘ S" if platform.MAC else "Ctrl + S"),
+            ("AI 识别", "ask", "将选区发送给已配置的模型"),
             ("完成并复制", "copy", "双击选区或按 " + ("⌘ C" if platform.MAC else "Ctrl + C")),
         ):
-            b = button(title, action)
-            b.setToolTip(tip)
+            if action in ("preview", "ask"):
+                tools.addWidget(rule(True))
+            if action == "ask":
+                tools.addWidget(self.mode)
+            icon_only = action in ("retry", "cancel")
+            if icon_only:
+                tip = f"{title}  {tip}"
+            b = Action(
+                "" if icon_only else title,
+                action,
+                "close" if action == "cancel" else action,
+                tip=tip,
+            )
+            b.setAccessibleName(title)
+            if action == "ask":
+                self.ask = b
             b.setFocusPolicy(Qt.NoFocus)
             b.clicked.connect(lambda checked=False, a=action: self.choose(a))
             tools.addWidget(b)
         self.bar.hide()
 
-    def present(self, target, frame, settings):
+    def present(self, target, frame, settings, prompts=None):
+        self.mode.populate(prompts or Prompts())
         self.frame = frame
         self.quick = settings.quick
         self.accent = QColor(settings.color)
@@ -247,7 +259,7 @@ class Selector(QWidget):
             p.save()
             if r.isValid():
                 p.setClipRegion(QRegion(self.rect()) - QRegion(r))
-            p.fillRect(self.rect(), QColor(8, 17, 35, 112))
+            p.fillRect(self.rect(), QColor(12, 13, 14, 117))
             p.restore()
             p.setRenderHint(QPainter.Antialiasing)
             if r.isValid():
@@ -255,14 +267,14 @@ class Selector(QWidget):
                 p.drawRect(QRectF(r))
                 p.setBrush(Qt.white)
                 for pt in handles(r).values():
-                    p.drawEllipse(pt, 4, 4)
+                    p.drawEllipse(pt, 3, 3)
                 dims = pixels(self.rect(), r, self.frame.size())
                 text = f"{dims.width()} × {dims.height()} px"
                 x, y = r.x(), r.y() - 39
                 if y < self.usable.top():
                     y = max(self.usable.top() + 6, r.top() + 10)
             else:
-                text = "拖动框选    ·    双击选区复制    ·    Esc 取消"
+                text = "拖动框选      双击复制      Esc 取消"
                 x, y = (
                     self.width() // 2 - self.fontMetrics().horizontalAdvance(text) // 2 - 12,
                     self.usable.top() + 26,
@@ -271,7 +283,7 @@ class Selector(QWidget):
             x = max(6, min(x, self.width() - width - 6))
             pill = QRect(x, y, width, 30)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#ef16223d"))
+            p.setBrush(QColor("#f026272a"))
             p.drawRoundedRect(pill, 7, 7)
             p.setPen(Qt.white)
             p.drawText(pill, Qt.AlignCenter, text)

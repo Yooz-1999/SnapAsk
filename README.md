@@ -1,26 +1,48 @@
 # SnapAsk · 截问
 
-**[v0.2.1 预发布版](https://github.com/Yooz-1999/SnapAsk/releases/tag/v0.2.1)** 支持鼠标框选、固定截图、剪贴板图片导入和悬浮预览。双击选区或点“完成并复制”会把图片放入剪贴板，方便直接粘贴。按 Enter 仅预览。应用只在内存中保留最近一张已确认的图片，不会自动保存或上传。当前版本没有接入模型。
+**v0.4.2 首次使用默认选择极简回答。** 点按取景框开始截图，点按已截取的图片切换悬浮预览。可以选择官方服务、第三方平台或自定义 API，从托盘切换模型。框选、固定截图和剪贴板图片都可使用。普通截图留在内存中，双击选区复制，Enter 仅预览。只有主动点「AI 识别」或「重新识别」才把当前图片和提示词发给你配置的服务。
 
-## 下载
+[回答模式与实测记录](docs/answer-modes/README.md) · [界面](docs/ui/README.md) · [模型设置](docs/model-settings.md) · [v0.4.2 校验值](docs/v0.4.2-SHA256SUMS.txt) · [上一版识图记录](docs/phase-3.md)
 
-| 平台 | v0.2.1 测试包 | 框选截图 |
+## 下载 v0.4.2
+
+[GitHub 预发布页面](https://github.com/Yooz-1999/SnapAsk/releases/tag/v0.4.2) · [旧版 v0.2.1](https://github.com/Yooz-1999/SnapAsk/releases/tag/v0.2.1)
+
+| 平台 | v0.4.2 测试包 | 框选截图 |
 | --- | --- | --- |
-| Apple Silicon Mac（M 系列） | [下载 arm64 版](https://github.com/Yooz-1999/SnapAsk/releases/download/v0.2.1/SnapAsk-macOS-arm64.zip) | ⌘ + Shift + 2 |
-| Intel Mac | [下载 x86_64 版](https://github.com/Yooz-1999/SnapAsk/releases/download/v0.2.1/SnapAsk-macOS-x86_64.zip) | ⌘ + Shift + 2 |
-| Windows x64 | [下载便携版](https://github.com/Yooz-1999/SnapAsk/releases/download/v0.2.1/SnapAsk-Windows-x64.zip) | Ctrl + Shift + 2 |
+| Apple Silicon Mac（M 系列） | [下载 arm64 版](https://github.com/Yooz-1999/SnapAsk/releases/download/v0.4.2/SnapAsk-macOS-arm64.zip) | ⌘ + Shift + 2 |
+| Intel Mac | [下载 x86_64 版](https://github.com/Yooz-1999/SnapAsk/releases/download/v0.4.2/SnapAsk-macOS-x86_64.zip) | ⌘ + Shift + 2 |
+| Windows x64 | [下载便携版](https://github.com/Yooz-1999/SnapAsk/releases/download/v0.4.2/SnapAsk-Windows-x64.zip) | Ctrl + Shift + 2 |
 
-[SHA-256 文件校验值](docs/v0.2.1-SHA256SUMS.txt) · [测试结果与已知限制](docs/phase-2.md)
+Mac 版为临时签名，未经公证，升级后可能需要重新授权截屏。Windows 版已在 Wine 中验证，仍待原生 Windows 实机测试。使用 AI 识别需自行配置支持图片输入的模型。
 
-## 快速使用
+![主窗口与回答模式](docs/answer-modes/dark-main.png)
+
+## 选择回答模式
+
+主窗口左上角或托盘菜单可切换极简回答、简短解析、详细解题、截图翻译、提取文字、代码分析，也能选择自定义提示词。重启后恢复上次选择。只想临时换一次，可在框选工具栏里选模式，然后点击「AI 识别」。
+
+打开「提示词设置」可以修改、恢复内置模板或管理自定义提示词。点「保存并使用」生效。切换模式不会发起模型请求。[查看操作说明和实际回答](docs/answer-modes/README.md)
+
+## 配置并试用 AI 识别
+
+1. 完全退出旧版后打开 v0.4.2。进入「模型设置」。如果已有旧配置，点击「我的配置」旁的「添加」可看到三个入口。
+2. 「官方服务」可选 DeepSeek、OpenAI、Anthropic、Google 和 Kimi。「第三方平台」可选硅基流动和 OpenRouter。用自己的中转站或本机服务时选「自定义 API」，填写地址并选择服务支持的协议。安装包不含账号、模型和额度。
+3. 填写 API Key，选择模型或点「获取可用模型」搜索并勾选。可手填模型 ID。「测试连接」只发文字，「测试看图」使用随机生成的数字图，两种测试都可能消耗额度。点「保存并使用」生效。默认不保存密钥到磁盘，勾选「用系统凭据记住密钥」后由系统保存。
+4. 按下框选快捷键，拖动鼠标选择区域，点「AI 识别」。如果先打开了设置页，保存后再点主窗口的「AI 识别」。固定截图、开启松开即预览或导入剪贴板图片时，在主窗口或托盘菜单中主动识别最近一张图。
+5. 悬浮窗可以滚动、隐藏、复制完整回答或停止生成。隐藏不会中断请求。点「停止生成」会断开本地请求并保留已有文字，服务端是否继续计费取决于服务商。点「重新识别」才会再次发送请求。默认总超时为 120 秒，失败不自动重发。
+
+只发送当前图片可见像素，最长边超过 2048 像素时等比缩小。复制和另存为仍然使用原始尺寸。确认新图、清除或退出会清理旧答案。云端服务能看到你发送的内容，请核对服务地址和选区。
+
+![框选后点击 AI 识别](docs/answer-modes/dark-selection.png)
+
+## 截图操作
 
 1. 如果正在使用旧版本，先处理好旧窗口中要保留的图片，再完全退出旧版。两个版本同时运行会争用快捷键。
-2. Mac 解压后打开 **SnapAsk 0.2.1.app** 或 **SnapAsk 0.2.1 Intel.app**。确认右上角有“截图设置”。Windows 完整解压便携包，保留旁边的 runtime 文件夹，双击 SnapAsk.exe。
+2. Mac 解压后打开对应版本的 SnapAsk 应用。确认右上角有“截图设置”。Windows 完整解压便携包，保留旁边的 runtime 文件夹，双击 SnapAsk.exe。
 3. 点击主窗口的 **框选截图**，或在任意应用里按 **Mac ⌘ Shift 2 / Windows Ctrl Shift 2**。鼠标当前所在的屏幕会冻结，一次选择一块屏幕。
 4. 按住鼠标左键拖动，松开后可以移动选区、拖动边框上的圆点调整大小，或在选区外重新拖动。标注的宽高是实际图片像素。
 5. 在选区内双击鼠标左键或点击“完成并复制”，看到“已复制”后即可粘贴。按 Enter 或点击“仅预览”不改变剪贴板。按 Esc 或右键取消，上一张图保持不变。
-
-![在测试网格上框选图片，选区下方有重选、取消、仅预览、另存为和完成并复制按钮](docs/selection.png)
 
 | 操作 | macOS | Windows | 结果 |
 | --- | --- | --- | --- |
@@ -31,7 +53,7 @@
 | 取消框选 | Esc 或右键 | Esc 或右键 | 释放冻结画面，不替换上一张图 |
 | 固定截图 | ⌥ 2 | Ctrl + 2 | 以鼠标为中心截取默认 800 × 300 区域，靠近边缘时向屏内平移 |
 | 导入剪贴板图片 | ⌘ ⌥ V | Ctrl + Alt + V | 仅在触发时读取图片，主窗口也支持 ⌘ V 或 Ctrl + V |
-| 显示或隐藏悬浮窗 | ⌘ ⌥ H | Ctrl + Alt + H | 展示最近一张截图，允许点击下方应用 |
+| 显示或隐藏悬浮窗 | ⌘ ⌥ H | Ctrl + Alt + H | 有 AI 回答时切换答案窗，否则切换可穿透点击的截图预览 |
 
 **图片存放位置**　完成或取消框选后会释放整屏画面。下一张确认的截图、导入图片、点击“清除”或退出会替换或释放当前图片。取消保存或保存失败后，截图仍可从主窗口重新保存。清除和退出不影响你已导出的文件或系统剪贴板。
 
@@ -41,7 +63,7 @@
 
 **Mac 首次授权**　首次打开或更换版本后，如出现权限提示，点击“允许截屏”，在「系统设置 → 隐私与安全性 → 录屏与系统录音」中找到带版本号的条目，授权并退出重开。只有旧版 SnapAsk 的开关时，可点击列表下方的加号，选择刚打开的新版应用。开发环境和独立应用的权限可能不同。参见 [Apple 权限说明](https://support.apple.com/zh-cn/guide/mac-help/mchld6aa7d23/mac)。
 
-**验证范围**　Mac 测试包为临时签名，未经公证。本次在 Apple Silicon 和 Rosetta 下测试了框选操作，Windows 版已打包并校验，未在原生 Windows 上复测。详情见[第二阶段验收记录](docs/phase-2.md)。后续阶段将增加视觉模型接入和多套模型配置。
+**验证范围**　Mac 测试包为临时签名，未经公证。截图基线见[第二阶段验收记录](docs/phase-2.md)。AI 识图见[第三阶段验收记录](docs/phase-3.md)，新版模型设置见[模型配置验收记录](docs/model-settings.md)。Windows 仅在 Wine 兼容环境验证。
 
 ## 开发与验证
 
@@ -78,7 +100,7 @@ try { uv run --frozen pytest -q -s } finally { Remove-Item Env:SNAPASK_LIVE }
 uv run --frozen python packaging/build.py
 ```
 
-如果当前没有 Windows 构建机，可以在开发机上单独组装 Windows x64 测试包。脚本从 Python 官方及 PyPI 获取固定版本的 Windows 文件，核对 SHA-256 后组装，不会执行这些下载件。首次构建需要联网，实际应用离线运行。
+如果当前没有 Windows 构建机，可以在开发机上单独组装 Windows x64 测试包。脚本从 Python 官方及 PyPI 获取固定版本的 Windows 文件，核对 SHA-256 后组装，不会执行这些下载件。首次构建需要联网。普通截图可以离线使用，模型测试和识图需要能连接到配置的服务。
 
 ```sh
 uv run --frozen python packaging/windows_portable.py
